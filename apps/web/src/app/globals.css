@@ -1,0 +1,67 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --color-background: oklch(0.985 0 0);
+  --color-foreground: oklch(0.21 0.01 260);
+  --color-card: oklch(1 0 0);
+  --color-muted: oklch(0.96 0.003 260);
+  --color-muted-foreground: oklch(0.48 0.02 260);
+  --color-border: oklch(0.92 0.004 260);
+  --color-primary: oklch(0.45 0.16 265);
+  --color-primary-foreground: oklch(0.99 0 0);
+  --color-ring: oklch(0.55 0.17 265);
+  --color-success: oklch(0.62 0.15 155);
+  --color-danger: oklch(0.58 0.2 25);
+}
+
+.dark {
+  --color-background: oklch(0.16 0.01 260);
+  --color-foreground: oklch(0.96 0.003 260);
+  --color-card: oklch(0.2 0.012 260);
+  --color-muted: oklch(0.25 0.012 260);
+  --color-muted-foreground: oklch(0.7 0.02 260);
+  --color-border: oklch(0.3 0.015 260);
+  --color-primary: oklch(0.7 0.14 265);
+  --color-primary-foreground: oklch(0.16 0.01 260);
+  --color-ring: oklch(0.7 0.14 265);
+}
+
+@source "../../../../packages/ui/src";
+
+body {
+  background: var(--color-background);
+  color: var(--color-foreground);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Print / "Save as PDF": only the page content, no app chrome or buttons. */
+@media print {
+  [data-print="hide"],
+  .print\:hidden,
+  button,
+  nav {
+    display: none !important;
+  }
+  body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+  main {
+    max-width: none !important;
+    padding: 0 !important;
+  }
+  a {
+    color: inherit !important;
+    text-decoration: none !important;
+  }
+  section,
+  .rounded-xl {
+    break-inside: avoid;
+    box-shadow: none !important;
+  }
+}

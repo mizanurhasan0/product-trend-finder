@@ -1,0 +1,33 @@
+{
+  "name": "@gpi/data-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsc -p tsconfig.json --watch --preserveWatchOutput & node --watch --env-file-if-exists=../../.env dist/main.js",
+    "start": "node dist/main.js",
+    "lint": "eslint .",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@gpi/ai": "workspace:*",
+    "@gpi/config": "workspace:*",
+    "@gpi/connectors": "workspace:*",
+    "@gpi/db": "workspace:*",
+    "@gpi/scoring-engine": "workspace:*",
+    "@gpi/shared-types": "workspace:*",
+    "bullmq": "^6.7.13",
+    "drizzle-orm": "^0.45.4",
+    "ioredis": "^6.1.1",
+    "pg": "^8.23.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

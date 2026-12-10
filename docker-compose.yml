@@ -1,0 +1,165 @@
+# Infra only:      docker compose up -d postgres redis   (add --profile storage for MinIO)     (apps run on host via `pnpm dev`)
+# Full stack:      docker compose --profile app up -d --build
+# With nginx:      docker compose --profile app --profile proxy up -d --build
+name: gpi
+
+x-app-env: &app-env
+  NODE_ENV: production
+  DATABASE_URL: postgres://${POSTGRES_USER:-gpi}:${POSTGRES_PASSWORD:?set in .env}@postgres:5432/${POSTGRES_DB:-gpi}
+  REDIS_URL: redis://redis:6379
+  JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?set in .env}
+  COOKIE_SECURE: ${COOKIE_SECURE:-false}
+  WEB_URL: ${WEB_URL:-http://localhost:3000}
+  CREDENTIAL_ENCRYPTION_KEY: ${CREDENTIAL_ENCRYPTION_KEY:-}
+  AI_PROVIDER: ${AI_PROVIDER:-none}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  AI_MODEL: ${AI_MODEL:-claude-opus-5-5}
+  AI_EFFORT: ${AI_EFFORT:-medium}
+  AI_FALLBACKS: ${AI_FALLBACKS:-true}
+  EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-none}
+  VOYAGE_API_KEY: ${VOYAGE_API_KEY:-}
+  EMBEDDING_MODEL: ${EMBEDDING_MODEL:-voyage-4}
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-gpi}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-gpi}
+    ports: ["${POSTGRES_PORT:-5433}:5432"]
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./infrastructure/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-gpi} -d ${POSTGRES_DB:-gpi}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
+    ports: ["${REDIS_PORT:-6379}:6379"]
+    volumes:
+      - redis-data:/data
+      - ./infrastructure/redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  minio:
+    profiles: [storage] # optional until report/export storage lands (Phase 6); image pull not verified
+    image: quay.io/minio/minio:latest
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set in .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set in .env}
+    ports: ["9000:9000", "9001:9001"]
+    volumes: [minio-data:/data]
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # ---------------- application services (profile: app) ----------------
+  migrate:
+    profiles: [app]
+    build: { context: ., dockerfile: infrastructure/docker/node.Dockerfile, target: api }
+    command: ["node", "node_modules/@gpi/db/dist/migrate.js"]
+    environment: *app-env
+    depends_on: { postgres: { condition: service_healthy } }
+    restart: "no"
+
+  api:
+    profiles: [app]
+    build: { context: ., dockerfile: infrastructure/docker/node.Dockerfile, target: api }
+    restart: unless-stopped
+    environment:
+      <<: *app-env
+      API_PORT: 4000
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+    ports: ["${API_PORT:-4000}:4000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://localhost:4000/api/v1/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  web:
+    profiles: [app]
+    build:
+      context: .
+      dockerfile: infrastructure/docker/node.Dockerfile
+      target: web
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000/api/v1}
+    restart: unless-stopped
+    ports: ["${WEB_PORT:-3000}:3000"]
+    depends_on: { api: { condition: service_healthy } }
+
+  data-worker:
+    profiles: [app]
+    build: { context: ., dockerfile: infrastructure/docker/node.Dockerfile, target: worker }
+    restart: unless-stopped
+    environment:
+      <<: *app-env
+      ANALYTICS_URL: http://analytics-engine:8000
+      ANALYTICS_INTERNAL_TOKEN: ${ANALYTICS_INTERNAL_TOKEN:-}
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      analytics-engine: { condition: service_healthy }
+
+  analytics-engine:
+    profiles: [app]
+    build:
+      {
+        context: apps/analytics-engine,
+        dockerfile: ../../infrastructure/docker/analytics.Dockerfile,
+      }
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-gpi}:${POSTGRES_PASSWORD:?set in .env}@postgres:5432/${POSTGRES_DB:-gpi}
+      ANALYTICS_INTERNAL_TOKEN: ${ANALYTICS_INTERNAL_TOKEN:-}
+    ports: ["${ANALYTICS_PORT:-8000}:8000"]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health').status==200 else 1)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  nginx:
+    profiles: [proxy]
+    image: nginx:1-alpine
+    restart: unless-stopped
+    ports: ["80:80"]
+    volumes: ["./infrastructure/nginx/nginx.conf:/etc/nginx/nginx.conf:ro"]
+    depends_on: [web, api]
+
+volumes:
+  postgres-data:
+  redis-data:
+  minio-data:

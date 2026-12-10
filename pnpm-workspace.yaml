@@ -1,0 +1,15 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# Install scripts allowed to run (native builds); everything else is denied.
+allowBuilds:
+  "@swc/core": true
+  esbuild: true
+  msgpackr-extract: true
+  argon2: true
+  "@scarf/scarf": false
+
+# Security patch pins for transitive dev dependencies (see docs/SECURITY.md).
+overrides:
+  "minimatch@>=11.0.6 <11.0.10": "^11.0.10"
